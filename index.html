@@ -65,13 +65,19 @@ function districtSummary(d){
  const a=schoolsOf(d);
  const s={schools:a.length,students:0,sp:0,sa:0,su:0,tt:0,tp:0,ta:0,tu:0,sisVerified:false};
  a.forEach(x=>{
-  s.students+=Number(x.total_students)||0;s.sp+=Number(x.students_present)||0;
-  s.sa+=Number(x.students_absent)||0;s.su+=Number(x.students_unmarked??Math.max(0,(+x.total_students||0)-(+x.students_present||0)-(+x.students_absent||0)))||0;
-  const t=x.teachers||{};s.tt+=Number(t.total)||0;s.tp+=Number(t.present)||0;s.ta+=Number(t.absent)||0;
-  s.tu+=Number(t.unmarked??Math.max(0,(+t.total||0)-(+t.present||0)-(+t.absent||0)))||0;
+  // Guard: older collector stored Punjab-wide SIS totals on every school row.
+  // When a school total is implausible vs its enrolment, trust enrolment.
+  const enr=Number(x.enrolment_students)||0;
+  let tot=Number(x.total_students)||0,sp=Number(x.students_present)||0,sa=Number(x.students_absent)||0;
+  if(enr&&tot>Math.max(10000,enr*3)){tot=enr;if(sp>enr)sp=0;if(sa>enr)sa=0}
+  s.students+=tot;s.sp+=sp;s.sa+=sa;
+  s.su+=Math.max(0,tot-sp-sa);
+  const t=x.teachers||{};let tt=Number(t.total)||0,tp=Number(t.present)||0,ta=Number(t.absent)||0;
+  if(tt>1000){tt=0;if(tp>1000)tp=0;if(ta>1000)ta=0}
+  s.tt+=tt;s.tp+=tp;s.ta+=ta;s.tu+=Math.max(0,tt-tp-ta);
  });
  const official=d.sis_summary;
- if(official?.verified_directly_from_sis && official.students && official.teachers){
+ if(official?.verified_directly_from_sis && official.students && official.teachers && Number(official.students.total)<=Math.max(10000,s.students*2)){
   const st=official.students,te=official.teachers;
   s.students=Number(st.total)||0;s.sp=Number(st.present)||0;s.sa=Number(st.absent)||0;s.su=Number(st.unmarked)||0;
   s.tt=Number(te.total)||0;s.tp=Number(te.present)||0;s.ta=Number(te.absent)||0;s.tu=Number(te.unmarked)||0;

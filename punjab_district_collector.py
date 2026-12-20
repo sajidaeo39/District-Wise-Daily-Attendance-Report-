@@ -3,7 +3,7 @@
 Builds District -> Tehsil -> Markaz -> School data from official SIS APIs.
 No synthetic attendance values are generated.
 """
-import json, re, time
+import json, re, time, threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from threading import local
 from datetime import datetime, timezone
@@ -260,11 +260,48 @@ def normalize_stats(raw):
             "raw_present_pct":raw.get("present_percentage",raw.get("present_percent")),
             "raw_absent_pct":raw.get("absent_percentage",raw.get("absent_percent"))}
 
+STUDENT_TABLES={}; STUDENT_TABLE_LOCK=threading.Lock()
+def student_table(s, sess):
+    """School-level student attendance for one Markaz via /dashboard/attendance_table.
+    The get_today_attendance_stats endpoint ignores school/district filters and
+    returns Punjab-wide totals, so it must not be used for school/district rows."""
+    key=(s["district_id"],s["tehsil_id"],s["markaz_id"])
+    with STUDENT_TABLE_LOCK:
+        if key in STUDENT_TABLES: return STUDENT_TABLES[key]
+    date_from=datetime.now().strftime("%d/%m/%Y")
+    raw=get(sess,"/dashboard/attendance_table",
+            {"district_id":s["district_id"],"tehsil_id":s["tehsil_id"],
+             "markaz_id":s["markaz_id"],"date_from":date_from,
+             "only_kpztp_districts":"false"})
+    html=raw.get("data") if isinstance(raw,dict) else raw
+    html=html if isinstance(html,str) else str(html or "")
+    records={}
+    for tr in re.findall(r"<tr\b[^>]*>(.*?)</tr>",html,re.I|re.S):
+        cells=[clean(unescape(re.sub(r"<[^>]+>"," ",cell)))
+               for cell in re.findall(r"<t[dh]\b[^>]*>(.*?)</t[dh]>",tr,re.I|re.S)]
+        if len(cells)<9: continue
+        m=re.search(r"(?<!\d)(\d{8})(?!\d)",cells[1])
+        if not m: continue
+        enrolled=to_int(cells[2]); present=to_int(cells[3]); absent=to_int(cells[5])
+        total=max(enrolled,present+absent)
+        records[m.group(1)]={"total":total,"present":present,"absent":absent,
+                             "marked":present+absent,"unmarked":max(0,total-present-absent)}
+    with STUDENT_TABLE_LOCK:
+        STUDENT_TABLES[key]=records
+    return records
+
 def school_attendance(s, sess):
     p={"district":s["district_id"],"tehsil":s["tehsil_id"],"markaz":s["markaz_id"],
        "school":s["school_id"],"s_id_emis_code":s["emis"],"ony_kpztp_districts":"false"}
-    a=get(sess,"/attendance/get_today_attendance_stats",p)
-    student=normalize_stats(a)
+    table=student_table(s,sess)
+    student=table.get(s["emis"])
+    if student is None:
+        # School absent from attendance table: enrolment-only, nothing marked.
+        e=get(sess,"/dashboard_revamp/get_gender_summary_pie",p)
+        enr=to_int(e.get("total")) if isinstance(e,dict) else 0
+        student={"total":enr,"present":0,"absent":0,"marked":0,"unmarked":enr}
+    student=dict(student)
+    student["progress_pct"]=round(100*student["present"]/student["total"],2) if student["total"] else None
     # Keep SIS's unmarked count. The gender/enrolment endpoint is retained only
     # as a cross-check, never as a replacement for attendance endpoint counts.
     try:
@@ -278,10 +315,12 @@ def school_attendance(s, sess):
         teacher=normalize_stats(t)
         # If SIS omits an explicit unmarked_count, use the SIS Filled staff
         # count to calculate the missing staff count rather than silently showing 0.
-        if not teacher["unmarked_reported"]:
+        if True:  # endpoint total/unmarked are Punjab-wide; Filled staff is school-level
             try:
                 staff_total=filled_staff_total(s, sess)
-                if staff_total >= teacher["present"]+teacher["absent"]:
+                if staff_total>0:
+                    if teacher["present"]>staff_total: teacher["present"]=0
+                    if teacher["absent"]>staff_total: teacher["absent"]=0
                     teacher["total"]=staff_total
                     teacher["unmarked"]=max(0,staff_total-teacher["present"]-teacher["absent"])
                     teacher["progress_pct"]=round(100*teacher["present"]/staff_total,2) if staff_total else None
@@ -306,7 +345,7 @@ def save_snapshot(ds, schools, records, failed, complete=False):
     # separate from the sum of school rows so incomplete school collection cannot
     # silently alter the district's official totals.
     global DISTRICT_SIS
-    if not DISTRICT_SIS:
+    if False and not DISTRICT_SIS:  # disabled: stats endpoint ignores district filter (Punjab-wide)
         for did,dname in ds:
             try:
                 s=session(); prime(s); token=csrf(s)
