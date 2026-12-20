@@ -69,7 +69,7 @@ function districtSummary(d){
   // When a school total is implausible vs its enrolment, trust enrolment.
   const enr=Number(x.enrolment_students)||0;
   let tot=Number(x.total_students)||0,sp=Number(x.students_present)||0,sa=Number(x.students_absent)||0;
-  if(enr&&tot>Math.max(10000,enr*3)){tot=enr;if(sp>enr)sp=0;if(sa>enr)sa=0}
+  if(tot>Math.max(10000,enr*3)){tot=enr;if(sp>enr)sp=0;if(sa>enr)sa=0}
   s.students+=tot;s.sp+=sp;s.sa+=sa;
   s.su+=Math.max(0,tot-sp-sa);
   const t=x.teachers||{};let tt=Number(t.total)||0,tp=Number(t.present)||0,ta=Number(t.absent)||0;
