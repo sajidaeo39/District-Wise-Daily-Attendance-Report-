@@ -3,7 +3,22 @@
 Builds District -> Tehsil -> Markaz -> School data from official SIS APIs.
 No synthetic attendance values are generated.
 """
-import json, re, time, threading, gzip, base64
+import json, re, time, threading, gzip, base64, os
+FAST=os.environ.get("FAST")=="1"
+PREV_TEACHERS={}
+if FAST:
+    try:
+        _prev=json.loads(Path("data/punjab_attendance.json").read_text())
+        def _walk(x):
+            if isinstance(x,dict):
+                if x.get("emis") and isinstance(x.get("teachers"),dict): PREV_TEACHERS[str(x["emis"])]=x["teachers"]
+                for v in x.values(): _walk(v)
+            elif isinstance(x,list):
+                for v in x: _walk(v)
+        _walk(_prev.get("districts",[]))
+        print(f"FAST mode: previous teacher data for {len(PREV_TEACHERS)} schools",flush=True)
+    except Exception as e:
+        print(f"FAST mode: no previous teacher data: {e}",flush=True)
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from threading import local
 from datetime import datetime, timezone
@@ -318,6 +333,13 @@ def school_attendance(s, sess):
     # as a cross-check, never as a replacement for attendance endpoint counts.
     enrolment=student["total"]  # attendance table enrolment; extra cross-check request removed for hourly speed
     teacher=None
+    if FAST:
+        teacher=PREV_TEACHERS.get(str(s["emis"]))
+        return {"total_students":student["total"],"enrolment_students":enrolment,
+                "students_present":student["present"],"students_absent":student["absent"],
+                "students_marked":student["marked"],"students_unmarked":student["unmarked"],
+                "student_progress_pct":student["progress_pct"],
+                "teachers":teacher,"attendance_status":"FAST_STUDENTS_FRESH_TEACHERS_PREVIOUS"}
     try:
         t=get(sess,"/attendance/get_teachers_today_attendance_stats",p)
         teacher=normalize_stats(t)
