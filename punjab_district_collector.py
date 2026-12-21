@@ -338,7 +338,7 @@ def school_attendance(s, sess):
         # Rotating shard: each hour fetch fresh teacher data for 1/6 of schools
         # (by EMIS), so same-day teacher data completes within ~6 hourly runs.
         try:
-            shard=int(str(s["emis"])[-2:])%6
+            shard=int(str(s["emis"])[-2:])%3
         except Exception:
             shard=0
         if shard==(datetime.now().hour+5)%3:  # PKT hour (runner is UTC)
