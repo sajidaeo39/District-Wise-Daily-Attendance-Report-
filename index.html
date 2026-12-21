@@ -34,6 +34,11 @@ tbody tr:hover td{background:#f7fbff}.name-link{color:#0b5ed7;font-weight:700;cu
 .footer{text-align:center;color:#778395;font-size:10px;padding:13px 0 4px}
 @media(max-width:1100px){.cards{grid-template-columns:repeat(4,minmax(0,1fr))}.toolbar{grid-template-columns:repeat(4,minmax(0,1fr))}.toolbar input{grid-column:span 2}}
 @media(max-width:650px){header{padding:7px}.titlebox{padding:8px 5px}h1{font-size:18px}.subtitle{font-size:10px}.wrap{padding:8px}.cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.card{padding:9px 5px}.num{font-size:18px}.toolbar{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:7px}.toolbar input{grid-column:1/-1}.toolbar select{width:100%}.toolbar #search{grid-column:1/-1}.action{padding:0 5px;font-size:10px}.tab{flex:1 1 42%;padding:8px 5px}.tablebox{max-height:58vh}th,td{font-size:9px;padding:7px 5px}table{min-width:850px}}
+.toolbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.toolbar input{flex:2 1 140px;min-width:0;padding:8px 10px}
+.toolbar select{flex:1 1 110px;min-width:0;padding:8px}
+.toolbar button{flex:0 1 auto;padding:8px 12px;white-space:nowrap}
+@media(max-width:700px){.toolbar input{flex:1 1 55%}.toolbar select{flex:1 1 35%}.toolbar button{flex:1 1 30%}}
 </style>
 </head>
 <body>
@@ -41,14 +46,12 @@ tbody tr:hover td{background:#f7fbff}.name-link{color:#0b5ed7;font-weight:700;cu
 <main class="wrap">
 <div class="meta"><span class="pill" id="reportDate">Latest Report: loading…</span><span class="pill" id="dataStatus">Connecting to live data…</span></div>
 <section id="cards" class="cards"></section>
-<div class="crumb" style="margin-bottom:9px">District-level report only · Punjab-wide totals · No school-wise rows displayed</div>
 <section class="toolbar">
 <input id="search" placeholder="Search district…">
 <select id="district"><option value="">All Punjab Districts</option></select>
-<button class="action secondary" id="clear">Clear Filters</button><button class="action" id="refresh">↻ Update Live</button><button class="action" id="excel">↓ Excel</button><button class="action pdf" id="pdf">↓ PDF</button>
+<button class="action secondary" id="clear">Clear Filters</button><button class="action" id="excel">↓ Excel</button><button class="action pdf" id="pdf">↓ PDF</button>
 </section>
-<div id="notice" class="notice"></div><div id="crumb" class="crumb">Punjab · All Districts</div>
-<div class="table-head"><span id="tableTitle">District Wise Attendance Report</span><span id="rowCount">0 rows</span></div>
+<div id="notice" class="notice"></div><div class="table-head"><span id="tableTitle">District Wise Attendance Report</span><span id="rowCount">0 rows</span></div>
 <div class="tablebox"><table><thead id="head"></thead><tbody id="body"><tr><td colspan="10" class="muted">Loading live SIS data…</td></tr></tbody></table></div>
 <div class="footer">Attendance values are shown only when returned by SIS. Missing records are not treated as verified zero attendance. Please verify before official use.</div>
 </main>
@@ -111,7 +114,7 @@ function render(){
  $('body').innerHTML=rows.length?rows.map((x,i)=>{const s=x.s;return '<tr><td><b>'+num(i+1)+'</b></td><td><b>'+esc(x.name)+'</b></td><td>'+num(s.schools)+'</td><td>'+num(s.students)+'</td><td>'+num(s.sp)+'</td><td>'+num(s.sa)+'</td><td>'+num(s.su)+'</td><td class="'+(s.sr>=90?'good':s.sr!=null&&s.sr<70?'bad':'')+'">'+fmtPct(s.sr)+'<div class="bar"><span style="width:'+Math.min(100,Math.max(0,Number(s.sr)||0))+'%"></span></div></td><td>'+(s.tt?num(s.tt):'—')+'</td><td>'+num(s.tp)+'</td><td>'+num(s.ta)+'</td><td>'+(s.tt?num(s.tu):'—')+'</td><td class="'+(s.tr>=90?'good':s.tr!=null&&s.tr<70?'bad':'')+'">'+fmtPct(s.tr)+'<div class="bar"><span style="width:'+Math.min(100,Math.max(0,Number(s.tr)||0))+'%"></span></div></td><td class="'+(s.avg>=90?'good':s.avg!=null&&s.avg<70?'bad':'')+'"><b>'+fmtPct(s.avg)+'</b><div class="bar"><span style="width:'+Math.min(100,Math.max(0,Number(s.avg)||0))+'%"></span></div></td><td>'+(s.sisVerified?'<span class="good">Verified</span>':'<span class="bad">School sum / pending</span>')+'</td></tr>'}).join(''):'<tr><td colspan="15" class="muted">No district data available for this selection.</td></tr>';
  $('tableTitle').textContent='Punjab District-wise Daily Attendance Report';
  $('rowCount').textContent=rows.length+' districts shown';
- $('crumb').textContent=$('district').value?('Punjab · '+$('district').value):'Punjab · All Districts';
+ 
  const failed=Array.isArray(data.failed_school_requests)?data.failed_school_requests:[];
  const notice=$('notice');
  if(!data.complete||failed.length){notice.style.display='block';notice.textContent='Data status: '+num(data.successful_schools||0)+' of '+num(data.inventory_schools||0)+' school attendance records collected. '+num(failed.length)+' school attendance requests failed; '+num(data.teacher_stats_missing||0)+' teacher attendance records are missing; '+num((data.mapping_failures||[]).length)+' Markaz school-list requests failed. Missing attendance is not fabricated as zero. District totals are marked Verified only when fetched directly from SIS.'}
@@ -161,5 +164,5 @@ function exportPDF(){
 }
 $('district').onchange=render;$('search').oninput=render;
 $('clear').onclick=()=>{$('district').value='';$('search').value='';render()};
-$('refresh').onclick=load;$('excel').onclick=exportExcel;$('pdf').onclick=exportPDF;load();
+$('excel').onclick=exportExcel;$('pdf').onclick=exportPDF;load();
 </script></body></html>
