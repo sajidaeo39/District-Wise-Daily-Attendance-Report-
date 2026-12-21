@@ -32,7 +32,7 @@ BASE = "https://sis.pesrp.edu.pk"
 OUT = Path("data/punjab_attendance.json")
 STAFF_CACHE_FILE = Path("data/staff_totals.json")
 try:
-    STAFF_CACHE = {str(k): int(v) for k, v in json.loads(STAFF_CACHE_FILE.read_text()).items()}
+    STAFF_CACHE = {str(k): int(v) for k, v in json.loads(STAFF_CACHE_FILE.read_text()).items() if 0 < int(v) <= 200}
 except Exception:
     STAFF_CACHE = {}
 STAFF_CACHE_LOCK = threading.Lock()
