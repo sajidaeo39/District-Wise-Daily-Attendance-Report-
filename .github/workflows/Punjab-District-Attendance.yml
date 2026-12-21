@@ -51,7 +51,7 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add data/punjab_attendance.json data/staff_totals.json
+          git add data/punjab_attendance.json data/staff_totals.json data/school_inventory.b64
           git diff --cached --quiet || git commit -m 'Update complete Punjab SIS attendance'
           git push
       - uses: actions/configure-pages@v5
