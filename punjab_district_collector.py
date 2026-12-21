@@ -3,7 +3,7 @@
 Builds District -> Tehsil -> Markaz -> School data from official SIS APIs.
 No synthetic attendance values are generated.
 """
-import json, re, time, threading
+import json, re, time, threading, gzip
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from threading import local
 from datetime import datetime, timezone
@@ -266,7 +266,7 @@ def normalize_stats(raw):
             "raw_present_pct":raw.get("present_percentage",raw.get("present_percent")),
             "raw_absent_pct":raw.get("absent_percentage",raw.get("absent_percent"))}
 
-STUDENT_TABLES={}; STUDENT_TABLE_LOCK=threading.Lock()
+STUDENT_TABLES={}; STUDENT_TABLE_LOCK=threading.Lock(); STUDENT_TABLE_LOCKS={}
 def student_table(s, sess):
     """School-level student attendance for one Markaz via /dashboard/attendance_table.
     The get_today_attendance_stats endpoint ignores school/district filters and
@@ -274,6 +274,12 @@ def student_table(s, sess):
     key=(s["district_id"],s["tehsil_id"],s["markaz_id"])
     with STUDENT_TABLE_LOCK:
         if key in STUDENT_TABLES: return STUDENT_TABLES[key]
+        key_lock=STUDENT_TABLE_LOCKS.setdefault(key,threading.Lock())
+    with key_lock:
+        with STUDENT_TABLE_LOCK:
+            if key in STUDENT_TABLES: return STUDENT_TABLES[key]
+        return _fetch_student_table(s,sess,key)
+def _fetch_student_table(s,sess,key):
     date_from=datetime.now().strftime("%d/%m/%Y")
     raw=get(sess,"/dashboard/attendance_table",
             {"district_id":s["district_id"],"tehsil_id":s["tehsil_id"],
@@ -429,7 +435,22 @@ def collect():
     root=session(); ds=options(get(root,"/user/get_districts"))
     if len(ds)<20: raise RuntimeError("Punjab district list incomplete")
     print(f"Found {len(ds)} districts",flush=True)
-    schools=inventory(ds)
+    schools=[]
+    inv_file=Path("data/school_inventory.json.gz")
+    try:
+        cached=json.loads(gzip.decompress(inv_file.read_bytes()))
+        age_days=(time.time()-inv_file.stat().st_mtime)/86400
+        if len(cached)>30000 and age_days<7:
+            schools=cached
+            print(f"Using cached school inventory: {len(schools)} schools ({age_days:.1f} days old)",flush=True)
+    except Exception as e:
+        print(f"Inventory cache unusable: {e}",flush=True)
+    if not schools:
+        schools=inventory(ds)
+        try:
+            inv_file.write_bytes(gzip.compress(json.dumps(schools,separators=(",",":")).encode()))
+        except Exception as e:
+            print(f"WARNING: inventory cache save failed: {e}",flush=True)
     print(f"Discovered {len(schools)} schools",flush=True)
     if len(schools)<1000: raise RuntimeError(f"SIS inventory incomplete: {len(schools)} schools")
     records=[]; failed=[]
