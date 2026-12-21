@@ -341,7 +341,7 @@ def school_attendance(s, sess):
             shard=int(str(s["emis"])[-2:])%6
         except Exception:
             shard=0
-        if shard==(datetime.now().hour+5)%6:  # PKT hour (runner is UTC)
+        if shard==(datetime.now().hour+5)%3:  # PKT hour (runner is UTC)
             try:
                 t=get(sess,"/attendance/get_teachers_today_attendance_stats",p)
                 fresh=normalize_stats(t)
