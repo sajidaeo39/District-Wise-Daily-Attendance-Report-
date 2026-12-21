@@ -335,6 +335,27 @@ def school_attendance(s, sess):
     teacher=None
     if FAST:
         teacher=PREV_TEACHERS.get(str(s["emis"]))
+        # Rotating shard: each hour fetch fresh teacher data for 1/6 of schools
+        # (by EMIS), so same-day teacher data completes within ~6 hourly runs.
+        try:
+            shard=int(str(s["emis"])[-2:])%6
+        except Exception:
+            shard=0
+        if shard==(datetime.now().hour+5)%6:  # PKT hour (runner is UTC)
+            try:
+                t=get(sess,"/attendance/get_teachers_today_attendance_stats",p)
+                fresh=normalize_stats(t)
+                staff_total=STAFF_CACHE.get(str(s["emis"]),0)
+                if staff_total>0:
+                    if fresh["present"]>staff_total: fresh["present"]=0
+                    if fresh["absent"]>staff_total: fresh["absent"]=0
+                    fresh["total"]=staff_total
+                    fresh["unmarked"]=max(0,staff_total-fresh["present"]-fresh["absent"])
+                    fresh["progress_pct"]=round(100*fresh["present"]/staff_total,2) if staff_total else None
+                    fresh["total_source"]="SIS sanctioned posts Filled"
+                teacher=fresh
+            except Exception as e:
+                print(f"Teacher shard fetch failed for {s.get('emis')}: {e}",flush=True)
         return {"total_students":student["total"],"enrolment_students":enrolment,
                 "students_present":student["present"],"students_absent":student["absent"],
                 "students_marked":student["marked"],"students_unmarked":student["unmarked"],
