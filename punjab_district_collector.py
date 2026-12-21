@@ -3,7 +3,7 @@
 Builds District -> Tehsil -> Markaz -> School data from official SIS APIs.
 No synthetic attendance values are generated.
 """
-import json, re, time, threading, gzip
+import json, re, time, threading, gzip, base64
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from threading import local
 from datetime import datetime, timezone
@@ -436,9 +436,9 @@ def collect():
     if len(ds)<20: raise RuntimeError("Punjab district list incomplete")
     print(f"Found {len(ds)} districts",flush=True)
     schools=[]
-    inv_file=Path("data/school_inventory.json.gz")
+    inv_file=Path("data/school_inventory.b64")
     try:
-        cached=json.loads(gzip.decompress(inv_file.read_bytes()))
+        cached=json.loads(gzip.decompress(base64.b64decode(inv_file.read_text())))
         age_days=(time.time()-inv_file.stat().st_mtime)/86400
         if len(cached)>30000 and age_days<7:
             schools=cached
@@ -448,7 +448,7 @@ def collect():
     if not schools:
         schools=inventory(ds)
         try:
-            inv_file.write_bytes(gzip.compress(json.dumps(schools,separators=(",",":")).encode()))
+            inv_file.write_text(base64.encodebytes(gzip.compress(json.dumps(schools,separators=(",",":")).encode())).decode())
         except Exception as e:
             print(f"WARNING: inventory cache save failed: {e}",flush=True)
     print(f"Discovered {len(schools)} schools",flush=True)
