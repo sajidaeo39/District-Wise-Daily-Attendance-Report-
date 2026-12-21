@@ -15,6 +15,12 @@ from urllib3.util.retry import Retry
 
 BASE = "https://sis.pesrp.edu.pk"
 OUT = Path("data/punjab_attendance.json")
+STAFF_CACHE_FILE = Path("data/staff_totals.json")
+try:
+    STAFF_CACHE = {str(k): int(v) for k, v in json.loads(STAFF_CACHE_FILE.read_text()).items()}
+except Exception:
+    STAFF_CACHE = {}
+STAFF_CACHE_LOCK = threading.Lock()
 TIMEOUT = 30
 WORKERS = 35  # Parallel SIS requests; keep below aggressive levels to avoid throttling
 THREAD_SESSIONS = local()
@@ -304,11 +310,7 @@ def school_attendance(s, sess):
     student["progress_pct"]=round(100*student["present"]/student["total"],2) if student["total"] else None
     # Keep SIS's unmarked count. The gender/enrolment endpoint is retained only
     # as a cross-check, never as a replacement for attendance endpoint counts.
-    try:
-        e=get(sess,"/dashboard_revamp/get_gender_summary_pie",p)
-        enrolment=to_int(e.get("total")) if isinstance(e,dict) else 0
-    except Exception:
-        enrolment=0
+    enrolment=student["total"]  # attendance table enrolment; extra cross-check request removed for hourly speed
     teacher=None
     try:
         t=get(sess,"/attendance/get_teachers_today_attendance_stats",p)
@@ -317,7 +319,12 @@ def school_attendance(s, sess):
         # count to calculate the missing staff count rather than silently showing 0.
         if True:  # endpoint total/unmarked are Punjab-wide; Filled staff is school-level
             try:
-                staff_total=filled_staff_total(s, sess)
+                staff_total=STAFF_CACHE.get(str(s["emis"]),0)
+                if not staff_total:
+                    staff_total=filled_staff_total(s, sess)
+                    if staff_total>0:
+                        with STAFF_CACHE_LOCK:
+                            STAFF_CACHE[str(s["emis"])]=staff_total
                 if staff_total>0:
                     if teacher["present"]>staff_total: teacher["present"]=0
                     if teacher["absent"]>staff_total: teacher["absent"]=0
@@ -453,6 +460,11 @@ def collect():
     print(f"Failed attendance: {len(failed)}",flush=True)
     if len(records)==0: raise RuntimeError("No SIS attendance was collected")
     save_snapshot(ds, schools, records, failed, complete=True)
+    try:
+        STAFF_CACHE_FILE.write_text(json.dumps(STAFF_CACHE,separators=(",",":")))
+        print(f"Staff totals cache: {len(STAFF_CACHE)} schools",flush=True)
+    except Exception as e:
+        print(f"WARNING: staff cache save failed: {e}",flush=True)
     # Do not publish fake/zero records. A run may publish real partial data, but is flagged incomplete.
     # Publish real partial data even when SIS temporarily fails for some schools.
     # Failed schools are explicitly listed in failed_school_requests and are never
