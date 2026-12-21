@@ -16,6 +16,12 @@ if FAST:
             elif isinstance(x,list):
                 for v in x: _walk(v)
         _walk(_prev.get("districts",[]))
+        for _emis,_t in list(PREV_TEACHERS.items()):
+            if (_t.get("total") or 0)>200:
+                _ct=STAFF_CACHE.get(_emis,0)
+                _t=dict(_t); _t["total"]=_ct
+                _t["unmarked"]=max(0,_ct-(_t.get("present") or 0)-(_t.get("absent") or 0)) if _ct else 0
+                PREV_TEACHERS[_emis]=_t
         print(f"FAST mode: previous teacher data for {len(PREV_TEACHERS)} schools",flush=True)
     except Exception as e:
         print(f"FAST mode: no previous teacher data: {e}",flush=True)
