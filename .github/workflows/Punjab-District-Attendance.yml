@@ -10,7 +10,7 @@ on:
       - ".github/workflows/Punjab-District-Attendance.yml"
       - "!data/punjab_attendance.json"
   schedule:
-    - cron: "10 3,9,15,21 * * *"
+    - cron: "15 * * * *"
       timezone: Asia/Karachi
 
 permissions:
