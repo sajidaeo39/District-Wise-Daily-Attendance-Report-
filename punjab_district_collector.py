@@ -21,8 +21,8 @@ try:
 except Exception:
     STAFF_CACHE = {}
 STAFF_CACHE_LOCK = threading.Lock()
-TIMEOUT = 30
-WORKERS = 35  # Parallel SIS requests; keep below aggressive levels to avoid throttling
+TIMEOUT = 15
+WORKERS = 16  # Parallel SIS requests; keep below aggressive levels to avoid throttling
 THREAD_SESSIONS = local()
 DISTRICT_SIS = {}
 MAPPING_FAILURES = []
@@ -38,7 +38,7 @@ def to_int(x):
 
 def session():
     s=requests.Session()
-    retry=Retry(total=3,connect=3,read=3,backoff_factor=0.8,
+    retry=Retry(total=1,connect=1,read=1,backoff_factor=0.3,
                 status_forcelist=[429,500,502,503,504],
                 allowed_methods=frozenset(["GET"]),raise_on_status=False)
     s.mount("https://",HTTPAdapter(max_retries=retry,pool_connections=12,pool_maxsize=12))
@@ -458,7 +458,7 @@ def collect():
         # Each task owns one persistent SIS session; low concurrency prevents API throttling.
         sess=attendance_worker()
         last=None
-        for attempt in range(4):
+        for attempt in range(2):
             try: return s,school_attendance(s,sess)
             except Exception as e:
                 last=e
