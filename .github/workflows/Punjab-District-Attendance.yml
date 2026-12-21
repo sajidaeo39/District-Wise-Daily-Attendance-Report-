@@ -36,9 +36,9 @@ jobs:
       - name: Install dependencies
         run: python -m pip install --upgrade pip requests
       - name: Collect SIS attendance (save checkpoints)
-        timeout-minutes: 270
+        timeout-minutes: 50
         continue-on-error: true
-        run: python -u punjab_district_collector.py
+        run: FAST=1 python -u punjab_district_collector.py
       - name: Validate complete hierarchy JSON
         run: |
           python - <<'PY'
