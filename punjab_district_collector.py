@@ -4,6 +4,11 @@ Builds District -> Tehsil -> Markaz -> School data from official SIS APIs.
 No synthetic attendance values are generated.
 """
 import json, re, time, threading, gzip, base64, os
+from pathlib import Path
+try:
+    STAFF_CACHE={str(k):int(v) for k,v in json.loads(Path("data/staff_totals.json").read_text()).items() if 0<int(v)<=200}
+except Exception:
+    STAFF_CACHE={}
 FAST=os.environ.get("FAST")=="1"
 PREV_TEACHERS={}
 if FAST:
