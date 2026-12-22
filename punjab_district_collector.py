@@ -479,6 +479,15 @@ def save_snapshot(ds, schools, records, failed, complete=False):
              "collection_in_progress":not complete,
              "districts":sorted(districts_out,key=lambda x:x["district"]),
              "failed_school_requests":failed[:5000]}
+    # Guard: never replace fuller same-day data with a partial collection
+    try:
+        if OUT.exists():
+            _prev=json.loads(OUT.read_text())
+            if _prev.get("attendance_date")==payload["attendance_date"] and (_prev.get("successful_schools") or 0) > len(records)*1.1:
+                print(f"Guard: keeping previous fuller data ({_prev.get('successful_schools')} schools) over partial ({len(records)})",flush=True)
+                return
+    except Exception:
+        pass
     OUT.parent.mkdir(parents=True,exist_ok=True)
     temp=OUT.with_suffix(".json.tmp")
     temp.write_text(json.dumps(payload,ensure_ascii=False,separators=(",",":")),encoding="utf-8")
