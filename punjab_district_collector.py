@@ -328,6 +328,42 @@ def _fetch_student_table(s,sess,key):
         STUDENT_TABLES[key]=records
     return records
 
+TEACHER_TABLES={}; TEACHER_TABLE_LOCK=threading.Lock(); TEACHER_TABLE_LOCKS={}
+def teacher_table(s, sess):
+    """School-level teacher attendance for one Markaz via
+    /dashboard/teacher_attendance_table (same pattern as student table).
+    One request per Markaz replaces ~35k per-school teacher-stats requests,
+    so every run gets fresh teacher data for ALL schools."""
+    key=(s["district_id"],s["tehsil_id"],s["markaz_id"])
+    with TEACHER_TABLE_LOCK:
+        if key in TEACHER_TABLES: return TEACHER_TABLES[key]
+        key_lock=TEACHER_TABLE_LOCKS.setdefault(key,threading.Lock())
+    with key_lock:
+        with TEACHER_TABLE_LOCK:
+            if key in TEACHER_TABLES: return TEACHER_TABLES[key]
+        date_from=datetime.now().strftime("%d/%m/%Y")
+        raw=get(sess,"/dashboard/teacher_attendance_table",
+                {"district_id":s["district_id"],"tehsil_id":s["tehsil_id"],
+                 "markaz_id":s["markaz_id"],"date_from":date_from,
+                 "only_kpztp_districts":"false"})
+        html=raw.get("data") if isinstance(raw,dict) else raw
+        html=html if isinstance(html,str) else str(html or "")
+        records={}
+        for tr in re.findall(r"<tr\b[^>]*>(.*?)</tr>",html,re.I|re.S):
+            cells=[clean(unescape(re.sub(r"<[^>]+>"," ",cell)))
+                   for cell in re.findall(r"<t[dh]\b[^>]*>(.*?)</t[dh]>",tr,re.I|re.S)]
+            if len(cells)<14: continue
+            m=re.search(r"(?<!\d)(\d{8})(?!\d)",cells[1])
+            if not m: continue
+            total=to_int(cells[2]); present=to_int(cells[3]); absent=to_int(cells[5]); unmarked=to_int(cells[13])
+            records[m.group(1)]={"present":present,"absent":absent,"marked":max(0,total-unmarked),
+                                 "unmarked":unmarked,"total":total,"unmarked_reported":True,
+                                 "progress_pct":round(100*present/total,2) if total else None,
+                                 "total_source":"SIS teacher_attendance_table"}
+        with TEACHER_TABLE_LOCK:
+            TEACHER_TABLES[key]=records
+        return records
+
 def school_attendance(s, sess):
     p={"district":s["district_id"],"tehsil":s["tehsil_id"],"markaz":s["markaz_id"],
        "school":s["school_id"],"s_id_emis_code":s["emis"],"ony_kpztp_districts":"false"}
@@ -345,33 +381,28 @@ def school_attendance(s, sess):
     enrolment=student["total"]  # attendance table enrolment; extra cross-check request removed for hourly speed
     teacher=None
     if FAST:
-        teacher=PREV_TEACHERS.get(str(s["emis"]))
-        # Rotating shard: each hour fetch fresh teacher data for 1/6 of schools
-        # (by EMIS), so same-day teacher data completes within ~6 hourly runs.
+        # Fresh teacher data for every school from the Markaz teacher table.
         try:
-            shard=int(str(s["emis"])[-2:])%3
-        except Exception:
-            shard=0
-        if shard==(datetime.now().hour+5)%3:  # PKT hour (runner is UTC)
-            try:
-                t=get(sess,"/attendance/get_teachers_today_attendance_stats",p)
-                fresh=normalize_stats(t)
-                staff_total=STAFF_CACHE.get(str(s["emis"]),0)
-                if staff_total>0:
-                    if fresh["present"]>staff_total: fresh["present"]=0
-                    if fresh["absent"]>staff_total: fresh["absent"]=0
-                    fresh["total"]=staff_total
-                    fresh["unmarked"]=max(0,staff_total-fresh["present"]-fresh["absent"])
-                    fresh["progress_pct"]=round(100*fresh["present"]/staff_total,2) if staff_total else None
-                    fresh["total_source"]="SIS sanctioned posts Filled"
-                teacher=fresh
-            except Exception as e:
-                print(f"Teacher shard fetch failed for {s.get('emis')}: {e}",flush=True)
+            teacher=teacher_table(s,sess).get(s["emis"])
+        except Exception as e:
+            print(f"Teacher table failed for markaz {s.get('markaz_id')}: {e}",flush=True)
+        if teacher is None:
+            # Fallback: previous present/absent with staff-cache total so the
+            # school still counts toward the Punjab teacher total.
+            prev=PREV_TEACHERS.get(str(s["emis"])) or {}
+            staff_total=STAFF_CACHE.get(str(s["emis"]),0) or (prev.get("total") if (prev.get("total") or 0)<=200 else 0)
+            present=min(prev.get("present") or 0,staff_total) if staff_total else 0
+            absent=min(prev.get("absent") or 0,max(0,staff_total-present)) if staff_total else 0
+            teacher={"present":present,"absent":absent,"marked":present+absent,
+                     "unmarked":max(0,staff_total-present-absent),"total":staff_total,
+                     "unmarked_reported":False,
+                     "progress_pct":round(100*present/staff_total,2) if staff_total else None,
+                     "total_source":"previous data + staff cache (teacher table missing)"}
         return {"total_students":student["total"],"enrolment_students":enrolment,
                 "students_present":student["present"],"students_absent":student["absent"],
                 "students_marked":student["marked"],"students_unmarked":student["unmarked"],
                 "student_progress_pct":student["progress_pct"],
-                "teachers":teacher,"attendance_status":"FAST_STUDENTS_FRESH_TEACHERS_PREVIOUS"}
+                "teachers":teacher,"attendance_status":"FAST_STUDENTS_AND_TEACHERS_FRESH"}
     try:
         t=get(sess,"/attendance/get_teachers_today_attendance_stats",p)
         teacher=normalize_stats(t)
