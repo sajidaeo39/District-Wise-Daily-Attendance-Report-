@@ -516,6 +516,18 @@ def collect():
             print(f"WARNING: inventory cache save failed: {e}",flush=True)
     print(f"Discovered {len(schools)} schools",flush=True)
     if len(schools)<1000: raise RuntimeError(f"SIS inventory incomplete: {len(schools)} schools")
+    # Interleave schools district-wise (round-robin) so even a partial,
+    # timed-out collection covers every district instead of leaving the
+    # last districts at zero.
+    from collections import defaultdict, deque
+    _by=defaultdict(deque)
+    for _s in schools: _by[_s["district"]].append(_s)
+    _mixed=[]
+    while _by:
+        for _d in list(_by):
+            _mixed.append(_by[_d].popleft())
+            if not _by[_d]: del _by[_d]
+    schools=_mixed
     records=[]; failed=[]
     def one(s):
         # Each task owns one persistent SIS session; low concurrency prevents API throttling.
